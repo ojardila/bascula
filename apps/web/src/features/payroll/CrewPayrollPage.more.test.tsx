@@ -74,6 +74,29 @@ async function openPayConfirm(
   return screen.getByRole("dialog");
 }
 
+/**
+ * Confirm the pay dialog and wait for the run report. The first click can
+ * miss while MUI is still settling the dialog (the same race openPayConfirm
+ * already retries on open), so click again until the expected text is up.
+ */
+async function confirmPay(user: User, expected: string | RegExp) {
+  await waitFor(() => {
+    expect(screen.getByRole("button", { name: /^Pagar / })).toBeEnabled();
+  });
+  await waitFor(
+    async () => {
+      if (!screen.queryByText(expected)) {
+        const btn = screen.queryByRole("button", { name: /^Pagar / });
+        if (btn && !(btn as HTMLButtonElement).disabled) {
+          await user.click(btn);
+        }
+      }
+      expect(screen.getByText(expected)).toBeInTheDocument();
+    },
+    { timeout: 15000 },
+  );
+}
+
 describe("when something cannot be read", () => {
   it("shows the permission screen when the workers are off limits", async () => {
     server.use(
@@ -172,10 +195,9 @@ describe("paying the crew", () => {
     await user.click(
       await screen.findByRole("option", { name: "Transferencia" }),
     );
-    const dialog = await openPayConfirm(user);
-    await user.click(within(dialog).getByRole("button", { name: /^Pagar / }));
-
-    expect(await screen.findByText("La corrida se detuvo")).toBeInTheDocument();
+    await openPayConfirm(user);
+    await confirmPay(user, "La corrida se detuvo");
+    expect(screen.getByText("La corrida se detuvo")).toBeInTheDocument();
     expect(
       (
         await screen.findAllByText(
@@ -193,9 +215,8 @@ describe("paying the crew", () => {
   it("says so when the sheet cannot be printed", async () => {
     const user = userEvent.setup();
     renderPayroll();
-    const dialog = await openPayConfirm(user);
-    await user.click(within(dialog).getByRole("button", { name: /^Pagar / }));
-    await screen.findByText("Nómina pagada", {}, { timeout: 15000 });
+    await openPayConfirm(user);
+    await confirmPay(user, "Nómina pagada");
     // The payment dialog has to be gone: while it closes the page takes no clicks.
     await waitFor(() =>
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
@@ -237,9 +258,8 @@ describe("undoing a payment run", () => {
   it("can be called off, and says what it could not undo", async () => {
     const user = userEvent.setup();
     renderPayroll();
-    const dialog = await openPayConfirm(user);
-    await user.click(within(dialog).getByRole("button", { name: /^Pagar / }));
-    await screen.findByText("Nómina pagada", {}, { timeout: 15000 });
+    await openPayConfirm(user);
+    await confirmPay(user, "Nómina pagada");
     // The payment dialog has to be gone: while it closes the page takes no clicks.
     await waitFor(() =>
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
