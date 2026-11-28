@@ -19,6 +19,12 @@ const LUZ = "0192f3a0-0006-7000-8000-000000000003";
 const TEAM = "0192f3a0-0006-7000-8000-0000000000aa";
 
 beforeEach(() => {
+  // Seed harvest rows are dated 2026-08-20..27. The performance endpoint
+  // only charts a 12-week window ending this Monday, so after 2026-11-16
+  // those rows fall out of the window and the first test waits forever
+  // for SVG bars that never appear. Fake only Date so waitFor still ticks.
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-08-27T15:00:00.000Z"));
   signInOwner();
   invalidateRefs();
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
@@ -34,7 +40,10 @@ beforeEach(() => {
   } as DOMRect);
 });
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
 
 async function createTeam() {
   await api.createWorker({
