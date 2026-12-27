@@ -21,6 +21,7 @@ import { theme } from "../../theme";
 import * as db from "../../mocks/db";
 import { server } from "../../mocks/node";
 import { resetStoreForTests } from "../../offline/store";
+import { addDays, formatDate, parseDay, todayInFarm } from "../../lib/dates";
 
 const OWNER = "0192f3a0-0001-7000-8000-000000000001";
 const ADMIN = "0192f3a0-0001-7000-8000-000000000002";
@@ -65,6 +66,12 @@ async function pickActivity(user: User, name: string) {
 const fecha = () => screen.getByRole("textbox", { name: /^Fecha/ });
 const hasta = () => screen.getByRole("textbox", { name: /^Hasta/ });
 
+/** A typed `dd/mm/yyyy` day, offset from today on the farm. */
+function typedDayFromToday(days: number): string {
+  const today = todayInFarm("America/Bogota");
+  return formatDate(addDays(parseDay(today), days).toISOString().slice(0, 10));
+}
+
 async function typeDate(user: User, field: HTMLElement, text: string) {
   await user.clear(field);
   if (text) await user.type(field, text);
@@ -75,27 +82,33 @@ describe("the two dates", () => {
     const user = userEvent.setup();
     renderForm();
     await screen.findByLabelText(/^Actividad/);
+    // The form opens on today, so the days this test types have to sit
+    // around that default: two earlier ones, then two later ones.
+    const earlier = typedDayFromToday(-20);
+    const stillEarlier = typedDayFromToday(-10);
+    const pastHasta = typedDayFromToday(5);
+    const laterHasta = typedDayFromToday(10);
     // No activity yet: «Hasta» is closed and «Fecha» still takes a day.
     expect(hasta()).toBeDisabled();
-    await typeDate(user, fecha(), "01/09/2026");
-    expect(fecha()).toHaveValue("01/09/2026");
+    await typeDate(user, fecha(), earlier);
+    expect(fecha()).toHaveValue(earlier);
 
     await pickActivity(user, "Guadañada");
     await waitFor(() => expect(hasta()).toBeEnabled());
     const before = (hasta() as HTMLInputElement).value;
     // An earlier «Fecha» leaves «Hasta» where it was.
-    await typeDate(user, fecha(), "02/09/2026");
+    await typeDate(user, fecha(), stillEarlier);
     expect(hasta()).toHaveValue(before);
     // A «Fecha» past «Hasta» drags it along.
-    await typeDate(user, fecha(), "15/12/2026");
-    await waitFor(() => expect(hasta()).toHaveValue("15/12/2026"));
-    await typeDate(user, hasta(), "20/12/2026");
-    expect(hasta()).toHaveValue("20/12/2026");
+    await typeDate(user, fecha(), pastHasta);
+    await waitFor(() => expect(hasta()).toHaveValue(pastHasta));
+    await typeDate(user, hasta(), laterHasta);
+    expect(hasta()).toHaveValue(laterHasta);
 
     // An empty «Fecha» leaves «Hasta» with no lower bound.
     await typeDate(user, fecha(), "");
     expect(fecha()).toHaveValue("");
-    expect(hasta()).toHaveValue("20/12/2026");
+    expect(hasta()).toHaveValue(laterHasta);
   }, 30000);
 
   it("keeps one day for the kilo price, and names this week while the date is empty", async () => {
